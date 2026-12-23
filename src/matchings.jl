@@ -1,5 +1,27 @@
 
 """
+    matching_tmaxscale(g)
+
+`tmaxscale` passed to `GraphsMatching.minimum_weight_perfect_matching` for float weights.
+
+GraphsMatching rounds float weights to `Int32` values in `[0, typemax(Int32) / tmaxscale]`
+and LEMON solves the matching with C++ `int` arithmetic. The largest intermediate value of LEMON's
+primal-dual algorithm is a multiple of the largest weight; this multiple grows with the number of
+vertices (measured up to `0.93 * nv(g)` on random instances). The GraphsMatching default
+`tmaxscale = 10` therefore overflows on larger or ill-conditioned instances, and an overflow
+can return a non-optimal matching.
+Scaling with `2 * nv(g)` keeps a safety margin of about 2 over all measured instances,
+at the cost of a coarser rounding step of `(max(w) - min(w)) * tmaxscale / typemax(Int32)` per edge.
+This bound is empirical, not proven.
+"""
+matching_tmaxscale(g) = max(10.0, 2.0 * nv(g))
+
+# minimum-weight perfect matching with an overflow-safe scaling for float weights
+_minimum_weight_perfect_matching(g, w::AbstractDict{<:Any,<:AbstractFloat}) =
+    GraphsMatching.minimum_weight_perfect_matching(g, w; tmaxscale=matching_tmaxscale(g))
+_minimum_weight_perfect_matching(g, w) = GraphsMatching.minimum_weight_perfect_matching(g, w)
+
+"""
     MatchingLMO{G}(g::G)
 
 Return an incidence vector v of the edges of `g` which has to be a `Graphs.AbstractGraph`, ordered as `edges(g)` for a minimum-weight matching.
@@ -48,7 +70,7 @@ function FrankWolfe.compute_extreme_point(
         w[Edge(i, i + nvtx)] = 0
     end
 
-    match = GraphsMatching.minimum_weight_perfect_matching(lmo.extended_graph, w)
+    _minimum_weight_perfect_matching(lmo.extended_graph, w)
 
     K = length(match.mate)
     for (i, edge) in enumerate(edges(lmo.original_graph))
@@ -165,7 +187,7 @@ function FrankWolfe.compute_extreme_point(
         w[iter[i]] = direction[i]
     end
 
-    match = GraphsMatching.minimum_weight_perfect_matching(lmo.graph, w)
+    match = _minimum_weight_perfect_matching(lmo.graph, w)
     K = length(match.mate)
     for i in 1:K
         for j in 1:N
@@ -256,7 +278,7 @@ function Boscia.check_feasibility(lmo::PerfectMatchingLMO, lb, ub, int_vars, n)
             w[e] = 1.0
         end
     end
-    match = GraphsMatching.minimum_weight_perfect_matching(Graphnew, w)
+    match = _minimum_weight_perfect_matching(Graphnew, w)
     if match.weight == (num_nodes) / 2
         return true
     end
@@ -336,7 +358,7 @@ function Boscia.bounded_compute_extreme_point(
         end
     end
 
-    match = GraphsMatching.minimum_weight_perfect_matching(Graphnew, w)
+    match = _minimum_weight_perfect_matching(Graphnew, w)
 
     # recover
     for j in 1:m
