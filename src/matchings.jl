@@ -70,12 +70,12 @@ function FrankWolfe.compute_extreme_point(
         w[Edge(i, i + nvtx)] = 0
     end
 
-    _minimum_weight_perfect_matching(lmo.extended_graph, w)
+    result = _minimum_weight_perfect_matching(lmo.extended_graph, w)
 
-    K = length(match.mate)
+    K = length(result.mate)
     for (i, edge) in enumerate(edges(lmo.original_graph))
         for k in 1:K
-            if match.mate[k] == src(edge) && dst(edge) == k
+            if result.mate[k] == src(edge) && dst(edge) == k
                 v[i] = 1
             end
         end
@@ -187,11 +187,11 @@ function FrankWolfe.compute_extreme_point(
         w[iter[i]] = direction[i]
     end
 
-    match = _minimum_weight_perfect_matching(lmo.graph, w)
-    K = length(match.mate)
+    result = _minimum_weight_perfect_matching(lmo.graph, w)
+    K = length(result.mate)
     for i in 1:K
         for j in 1:N
-            if (match.mate[i] == src(iter[j]) && dst(iter[j]) == i)
+            if (result.mate[i] == src(iter[j]) && dst(iter[j]) == i)
                 v[j] = 1
             end
         end
@@ -278,8 +278,8 @@ function Boscia.check_feasibility(lmo::PerfectMatchingLMO, lb, ub, int_vars, n)
             w[e] = 1.0
         end
     end
-    match = _minimum_weight_perfect_matching(Graphnew, w)
-    if match.weight == (num_nodes) / 2
+    result = _minimum_weight_perfect_matching(Graphnew, w)
+    if result.weight == (num_nodes) / 2
         return true
     end
     return false
@@ -358,13 +358,13 @@ function Boscia.bounded_compute_extreme_point(
         end
     end
 
-    match = _minimum_weight_perfect_matching(Graphnew, w)
+    result = _minimum_weight_perfect_matching(Graphnew, w)
 
     # recover
     for j in 1:m
         u, v = Tuple(old_edges[j])
 
-        if match.mate[u] == v
+        if result.mate[u] == v
             output[j] = 1
         end
     end
