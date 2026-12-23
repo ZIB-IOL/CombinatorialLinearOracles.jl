@@ -6,6 +6,7 @@ using LinearAlgebra
 using Graphs
 using GraphsMatching
 using HiGHS
+import MathOptInterface as MOI
 using StableRNGs
 import FrankWolfe
 import Boscia
@@ -178,6 +179,87 @@ end
     v_wrong[idx1] = 0.75
     v_wrong[idx2] = 0.5
     @test !Boscia.is_simple_linear_feasible(lmo, v_wrong)
+end
+
+# reference LMO: (perfect) matching solved as a MIP,
+# one binary variable per edge in the order of edges(g), degree <= 1 (== 1 if perfect).
+function mip_matching_lmo(g; perfect=false)
+    o = HiGHS.Optimizer()
+    MOI.set(o, MOI.Silent(), true)
+    MOI.set(o, MOI.RawOptimizerAttribute("mip_rel_gap"), 0.0)
+    MOI.set(o, MOI.RawOptimizerAttribute("mip_abs_gap"), 0.0)
+    x = MOI.add_variables(o, ne(g))
+    MOI.add_constraint.(o, x, MOI.ZeroOne())
+    for u in vertices(g)
+        incident = [x[i] for (i, e) in enumerate(edges(g)) if u == src(e) || u == dst(e)]
+        f = MOI.ScalarAffineFunction(MOI.ScalarAffineTerm.(1.0, incident), 0.0)
+        MOI.add_constraint(o, f, perfect ? MOI.EqualTo(1.0) : MOI.LessThan(1.0))
+    end
+    return FrankWolfe.MathOptLMO(o)
+end
+
+# optimal value of <d, v> over the reference LMO, checking that HiGHS proved optimality
+function mip_matching_value(g, d; perfect=false)
+    lmo = mip_matching_lmo(g; perfect=perfect)
+    v = FrankWolfe.compute_extreme_point(lmo, d)
+    @assert MOI.get(lmo.o, MOI.TerminationStatus()) == MOI.OPTIMAL
+    return dot(d, v)
+end
+
+@testset "Matching LMO: no Int32 overflow in GraphsMatching" begin
+    # gradient from a Frank-Wolfe run for which the default tmaxscale = 10 overflows
+    # because LEMON converts to integers
+    # and returns a matching of value -20.6159 instead of -161.1744
+    grad = [
+        -0.81586526870523812,
+        0.59868243871824234,
+        -2.1064414364373079,
+        -140.47263518106593,
+        13.847646337584592,
+        -7.288208313285395,
+        6.5515409124104735,
+        5.7996105505571904,
+        0.0007487503007723717,
+        -149.0390666228468,
+        5.284543680936622,
+        -12.05918420184662,
+        -13.327728001141622,
+        0.81173045870491478,
+        -136.82154174036805,
+        14.775898588674863,
+        1.2042912972901831,
+        -1.1924123360013255,
+        -140.55128885668273,
+        13.780365435408385,
+        -6.6242613848257861,
+        -4.8471616188244298,
+        -134.66177006775433,
+        -144.92326444235005,
+        -142.26613841802828,
+        2.8422496065900305,
+        9.0107773912752691,
+        -4.1624910284026555,
+    ]
+    g = complete_graph(8)
+    lmo = CO.MatchingLMO(g)
+    v = FrankWolfe.compute_extreme_point(lmo, grad)
+    @test Boscia.is_simple_linear_feasible(lmo, v)
+    @test dot(grad, v) ≈ mip_matching_value(g, grad)
+    @test dot(grad, v) ≈ -161.17443655495663
+
+    # random directions: mostly centered gaussian entries, a quarter of the edges around -140
+    rng_ov = StableRNG(128)
+    for n in (8, 12), _ in 1:50
+        g = complete_graph(n)
+        m = ne(g)
+        d = 5 .* randn(rng_ov, m)
+        idx = randperm(rng_ov, m)[1:(m÷4)]
+        d[idx] .= -140 .+ 5 .* randn(rng_ov, length(idx))
+        v = FrankWolfe.compute_extreme_point(CO.MatchingLMO(g), d)
+        @test dot(d, v) ≈ mip_matching_value(g, d) atol = 1e-4
+        p = FrankWolfe.compute_extreme_point(CO.PerfectMatchingLMO(g), d)
+        @test dot(d, p) ≈ mip_matching_value(g, d; perfect=true) atol = 1e-4
+    end
 end
 
 
